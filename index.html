@@ -96,6 +96,16 @@
   .t-review{--c:var(--red); --cd:var(--red-d)}
   .t-stickers{--c:#fff; --cd:var(--line)}
 
+  /* ---------- Players ---------- */
+  .players{display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap:12px; margin-bottom:16px}
+  .player{border:none; background:#fff; border-radius:22px; padding:12px; box-shadow:0 5px 0 var(--line); display:flex; align-items:center;
+          gap:12px; text-align:start; font-family:inherit; color:var(--ink)}
+  .player:active{transform:translateY(3px); box-shadow:0 2px 0 var(--line)}
+  .player.on{outline:4px solid var(--blue)}
+  .player .pl-av{width:64px; height:64px; flex:none; display:grid; place-items:center; font-size:40px}
+  .player .pl-av svg{width:64px; height:64px}
+  .player b{display:block; font-size:20px} .player small{color:var(--muted); font-weight:700}
+
   /* ---------- Kindergarten (gan) ---------- */
   .t-gan{--c:#ff8a3d; --cd:#d9661c}
   .gan-tile{margin-top:0; margin-bottom:14px}
@@ -395,6 +405,7 @@
       <span class="chip" id="streakChip" data-i18n-title="streakT">🔥 <b id="streakCount">0</b></span>
     </div>
     <div class="chips">
+      <button id="plBtn" class="icon-btn" data-i18n-aria="plSwitch">👥</button>
       <button id="langBtn" class="icon-btn" data-i18n-aria="uiLang">🌐</button>
       <button id="soundBtn" class="icon-btn" data-i18n-aria="soundT">🔔</button>
     </div>
@@ -484,7 +495,28 @@
         <div class="toggle"><span data-i18n="gameSounds"></span><input type="checkbox" id="setSound"></div>
         <div class="toggle"><span data-i18n="ganMode"></span><input type="checkbox" id="setGan"></div>
         <div class="row"><button class="btn ghost small danger" id="setReset" data-i18n="reset"></button></div>
+        <div class="row"><button class="btn ghost small danger" id="plDel" data-i18n="plDel"></button></div>
       </div>
+    </section>
+
+    <!-- PLAYERS -->
+    <section id="s-players" class="screen">
+      <div class="section-title" style="text-align:center" data-i18n="plTitle"></div>
+      <div class="players" id="plList"></div>
+      <div class="panel" id="plForm" hidden>
+        <label for="plName" data-i18n="plName"></label>
+        <input id="plName" maxlength="20">
+        <div id="plGenderBox" style="margin-top:12px"><div class="list-chips" id="plGender">
+          <button class="lchip" data-g="m" data-i18n="boy"></button>
+          <button class="lchip" data-g="f" data-i18n="girl"></button>
+        </div></div>
+        <p class="hint" id="plMsg"></p>
+        <div class="row">
+          <button class="btn green" id="plGo" data-i18n="plStart"></button>
+          <button class="btn ghost small" id="plCancel" data-i18n="plCancel"></button>
+        </div>
+      </div>
+      <p class="hint" style="text-align:center" data-i18n="plHint"></p>
     </section>
 
     <!-- KINDERGARTEN -->
@@ -1068,14 +1100,14 @@
   // ---------- State ----------
   function defaults() {
     const ui = detectUi();
-    return { ui, name: ui === 'he' ? 'אריאל' : '', lists:[starterList(ui)], activeId:'l1',
+    return { ui, name:'', lists:[starterList(ui)], activeId:'l1',
              stars:0, streak:{ last:'', count:0 }, stats:{}, sound:true, roundSize:'all', gender:'m', allWordsDefault:true,
              trophies:0, freeBoxes:0, voices:{},
              chars:{ owned:{ barki:['base'] }, buddy:'barki', skin:{ barki:'base' } } };
   }
-  function load() {
+  function load(raw) {
     try {
-      const s = JSON.parse(localStorage.getItem(STORE));
+      const s = raw !== undefined ? raw : JSON.parse(localStorage.getItem(STORE));
       if (s && Array.isArray(s.lists) && s.lists.length) {
         // Earlier versions defaulted to 10 words per round; switch saved games to all words once.
         if (!s.allWordsDefault) { s.roundSize = 'all'; s.allWordsDefault = true; }
@@ -1090,8 +1122,35 @@
     } catch (e) {}
     return defaults();
   }
-  let S = load();
-  function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} }
+  // Every child on this device has a save of their own: { cur, kids:{ id: state } }.
+  // The single save of earlier versions becomes the first child once; the old key stays as a backup.
+  const KIDS_KEY = 'english-game-kids';
+  function loadKids() {
+    try {
+      const k = JSON.parse(localStorage.getItem(KIDS_KEY));
+      if (k && k.kids && Object.keys(k.kids).length) {
+        Object.keys(k.kids).forEach(id => { k.kids[id] = Object.assign(load(k.kids[id]), { id }); });
+        if (!k.kids[k.cur]) k.cur = Object.keys(k.kids)[0];
+        return k;
+      }
+    } catch (e) {}
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
+    if (old && Array.isArray(old.lists) && old.lists.length) {
+      const s = load(old); s.id = 'k' + Date.now();
+      const k = { cur:s.id, kids:{ [s.id]:s } };
+      try { localStorage.setItem(KIDS_KEY, JSON.stringify(k)); } catch (e) {}
+      return k;
+    }
+    return { cur:null, kids:{} };
+  }
+  let K = loadKids();
+  let S = K.cur ? K.kids[K.cur] : defaults();
+  function save() {
+    if (!S.id) return;
+    K.kids[S.id] = S; K.cur = S.id;
+    try { localStorage.setItem(KIDS_KEY, JSON.stringify(K)); } catch (e) {}
+  }
   const activeList = () => S.lists.find(l => l.id === S.activeId) || S.lists[0];
 
   // ---------- Word parsing ----------
@@ -1238,12 +1297,14 @@
   // ---------- Navigation ----------
   let current = 'home';
   function show(name) {
+    if (name === 'home' && !S.id) name = 'players';
     document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === 's-' + name));
     $('#backBtn').style.visibility = name === 'home' ? 'hidden' : 'visible';
     if (current === 'home' && name !== 'home') { try { history.pushState({ s:name }, ''); } catch (e) {} }
     current = name;
     window.scrollTo(0, 0);
     if (name === 'home') refreshHome();
+    if (name === 'players' && !S.id) $('#backBtn').style.visibility = 'hidden';
   }
   function goHome(fromPop) {
     runId++;
@@ -2590,6 +2651,104 @@
   $('#ganSettings').onclick = () => { sfx.tap(); openWords(); };
   $('#setGan').onchange = e => { S.ganMode = e.target.checked; save(); };
 
+  // ---------- Players: each child enters with their own name ----------
+  const PL_T = {
+    he:{ plTitle:`מי משחק עכשיו?`, plNew:`שחקן חדש`, plNewSub:`ילד או ילדה נוספים`, plName:`איך קוראים לך?`, plStart:`יאללה, משחקים!`,
+         plCancel:`ביטול`, plDel:`🗑️ מחיקת השחקן הזה`, plDelConfirm:`למחוק את {name} ואת כל ההתקדמות?`, plSwitch:`החלפת שחקן`,
+         plNeedName:`צריך לכתוב שם`, plHint:`כל ילד נכנס עם השם שלו וממשיך מאיפה שהפסיק. ההתקדמות נשמרת במכשיר הזה.` },
+    en:{ plTitle:`Who is playing now?`, plNew:`New player`, plNewSub:`Another child`, plName:`What's your name?`, plStart:`Let's play!`,
+         plCancel:`Cancel`, plDel:`🗑️ Delete this player`, plDelConfirm:`Delete {name} and all their progress?`, plSwitch:`Switch player`,
+         plNeedName:`Please write a name`, plHint:`Each child plays under their own name and continues where they stopped. Progress is saved on this device.` },
+    zh:{ plTitle:`现在谁来玩？`, plNew:`新玩家`, plNewSub:`另一个孩子`, plName:`你叫什么名字？`, plStart:`开始玩吧！`,
+         plCancel:`取消`, plDel:`🗑️ 删除这个玩家`, plDelConfirm:`删除 {name} 和全部进度吗？`, plSwitch:`切换玩家`,
+         plNeedName:`请写一个名字`, plHint:`每个孩子用自己的名字进入，从上次停下的地方继续。进度保存在这台设备上。` },
+    ar:{ plTitle:`من يلعب الآن؟`, plNew:`لاعب جديد`, plNewSub:`طفل آخر`, plName:`ما اسمك؟`, plStart:`هيا نلعب!`,
+         plCancel:`إلغاء`, plDel:`🗑️ حذف هذا اللاعب`, plDelConfirm:`حذف {name} وكل التقدم؟`, plSwitch:`تبديل اللاعب`,
+         plNeedName:`اكتب اسمًا من فضلك`, plHint:`كل طفل يدخل باسمه ويكمل من حيث توقف. التقدم محفوظ على هذا الجهاز.` },
+    ru:{ plTitle:`Кто сейчас играет?`, plNew:`Новый игрок`, plNewSub:`Ещё один ребёнок`, plName:`Как тебя зовут?`, plStart:`Играем!`,
+         plCancel:`Отмена`, plDel:`🗑️ Удалить этого игрока`, plDelConfirm:`Удалить {name} и весь прогресс?`, plSwitch:`Сменить игрока`,
+         plNeedName:`Напиши имя`, plHint:`Каждый ребёнок входит под своим именем и продолжает с того места, где остановился. Прогресс хранится на этом устройстве.` },
+    es:{ plTitle:`¿Quién juega ahora?`, plNew:`Jugador nuevo`, plNewSub:`Otro niño o niña`, plName:`¿Cómo te llamas?`, plStart:`¡A jugar!`,
+         plCancel:`Cancelar`, plDel:`🗑️ Borrar este jugador`, plDelConfirm:`¿Borrar a {name} y todo su progreso?`, plSwitch:`Cambiar de jugador`,
+         plNeedName:`Escribe un nombre`, plHint:`Cada niño entra con su nombre y sigue donde lo dejó. El progreso se guarda en este dispositivo.` },
+    fr:{ plTitle:`Qui joue maintenant ?`, plNew:`Nouveau joueur`, plNewSub:`Un autre enfant`, plName:`Comment tu t'appelles ?`, plStart:`On joue !`,
+         plCancel:`Annuler`, plDel:`🗑️ Supprimer ce joueur`, plDelConfirm:`Supprimer {name} et toute sa progression ?`, plSwitch:`Changer de joueur`,
+         plNeedName:`Écris un prénom`, plHint:`Chaque enfant joue avec son prénom et reprend là où il s'est arrêté. La progression est gardée sur cet appareil.` }
+  };
+  Object.keys(PL_T).forEach(k => { if (I18N[k]) Object.assign(I18N[k], PL_T[k]); });
+
+  let plGender = 'm';
+  function kidAvatar(k) {
+    const id = k.chars && k.chars.buddy;
+    return id ? charSVG(charById(id), (k.chars.skin || {})[id] || 'base') : '🙂';
+  }
+  function openPlayers(form) {
+    runId++; if (hasTTS) speechSynthesis.cancel();
+    show('players'); renderPlayers();
+    if (form || !Object.keys(K.kids).length) plOpenForm();
+  }
+  function renderPlayers() {
+    const box = $('#plList'); box.innerHTML = '';
+    Object.values(K.kids).forEach(k => {
+      const b = el('button', 'player' + (k.id === S.id ? ' on' : ''));
+      b.dataset.kid = k.id;
+      const av = el('span', 'pl-av'); av.innerHTML = kidAvatar(k);
+      const tx = el('span'); tx.append(el('b', null, k.name || '🙂'), el('small', null, `⭐ ${k.stars || 0} · 🏆 ${k.trophies || 0}`));
+      b.append(av, tx);
+      b.onclick = () => switchKid(k.id);
+      box.append(b);
+    });
+    const nb = el('button', 'player'); nb.id = 'plNew';
+    const tx = el('span'); tx.append(el('b', null, t('plNew')), el('small', null, t('plNewSub')));
+    nb.append(el('span', 'pl-av', '➕'), tx);
+    nb.onclick = () => { sfx.tap(); plOpenForm(); };
+    box.append(nb);
+    $('#plForm').hidden = true;
+  }
+  function plOpenForm() {
+    $('#plForm').hidden = false; $('#plName').value = ''; $('#plMsg').textContent = '';
+    plGender = 'm';
+    document.querySelectorAll('#plGender .lchip').forEach(x => x.classList.toggle('on', x.dataset.g === plGender));
+    $('#plGenderBox').style.display = S.ui === 'he' ? '' : 'none';
+    $('#plCancel').style.display = Object.keys(K.kids).length ? '' : 'none';
+    $('#plName').focus();
+  }
+  function switchKid(id) {
+    if (!K.kids[id]) return;
+    sfx.tap();
+    S = K.kids[id]; K.cur = id; save();
+    applyI18n(); goHome();
+  }
+  function addKid() {
+    const name = $('#plName').value.trim();
+    if (!name) { $('#plMsg').textContent = t('plNeedName'); $('#plName').focus(); return; }
+    const base = defaults(), prev = S;
+    // Device-wide choices (language, sounds, voices) carry over; progress, lists and heroes start fresh.
+    base.ui = prev.ui || base.ui; base.sound = prev.sound; base.voices = Object.assign({}, prev.voices);
+    base.lists = [starterList(base.ui)];
+    base.name = name; base.gender = base.ui === 'he' ? plGender : 'm';
+    base.id = 'k' + Date.now();
+    S = base; save(); sfx.tap();
+    applyI18n(); goHome();
+  }
+  document.querySelectorAll('#plGender .lchip').forEach(b => b.onclick = () => {
+    plGender = b.dataset.g; sfx.tap();
+    document.querySelectorAll('#plGender .lchip').forEach(x => x.classList.toggle('on', x === b));
+  });
+  $('#plGo').onclick = addKid;
+  $('#plName').onkeydown = e => { if (e.key === 'Enter') addKid(); };
+  $('#plCancel').onclick = () => { sfx.tap(); $('#plForm').hidden = true; };
+  $('#plBtn').onclick = () => { sfx.tap(); openPlayers(); };
+  $('#plDel').onclick = () => {
+    if (!S.id || !confirm(t('plDelConfirm', { name:S.name || t('friend') }))) return;
+    delete K.kids[S.id];
+    const rest = Object.keys(K.kids);
+    if (rest.length) { K.cur = rest[0]; S = K.kids[K.cur]; }
+    else { K.cur = null; const ui = S.ui; S = defaults(); S.ui = ui; }
+    try { localStorage.setItem(KIDS_KEY, JSON.stringify(K)); } catch (e) {}
+    applyI18n(); openPlayers();
+  };
+
   // ---------- Confetti ----------
   function confetti() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -2628,6 +2787,7 @@
 
   applyI18n();
   refreshHome();
+  if (!S.id || Object.keys(K.kids).length > 1) openPlayers();
 })();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
