@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="מילים">
-<title>מילים בכיף</title>
+<meta name="apple-mobile-web-app-title" content="משחק אנגלית">
+<title>משחק אנגלית</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -1094,7 +1094,7 @@
   // Hebrew strings can be {m, f}: the form for a boy and for a girl (see the gender setting).
   const I18N = {
     he: {
-      dir:`rtl`, appTitle:`מילים בכיף`, appShort:`מילים`, back:`חזרה לתפריט`, stars:`כוכבים`, trophiesT:`גביעים`, streakT:`ימים ברצף`, soundT:`צלילים`, uiLang:`🌐 שפת המשחק`,
+      dir:`rtl`, appTitle:`משחק אנגלית`, appShort:`משחק אנגלית`, back:`חזרה לתפריט`, stars:`כוכבים`, trophiesT:`גביעים`, streakT:`ימים ברצף`, soundT:`צלילים`, uiLang:`🌐 שפת המשחק`,
       hello:`היי {name}!`, friend:{m:`חבר`,f:`חברה`}, helloSub:`מה נשחק היום?`, streakSub:`{n} ימים ברצף! ממשיכים? 🔥`, editWords:`מילים והגדרות`, nWords:`{n} מילים`,
       tLearn:`כרטיסיות`, tLearnSub:`לומדים מילים`, tMatch:`התאמה`, tMatchSub:`מוצאים זוגות`, tQuiz:`מה הפירוש?`, tRev:`איך אומרים?`, tListen:`האזנה`, tListenSub:`שומעים ובוחרים`,
       tSpell:`איות`, tSpellSub:`בונים את המילה`, tReview:`חזרה על מילים קשות`, reviewSub:`{n} מילים שכדאי לתרגל שוב`, tHeroes:`הגיבורים שלי`,
@@ -3042,7 +3042,16 @@
   if (!S.id || Object.keys(K.kids).length > 1) openPlayers();
 })();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(reg => {
+    // An installed app is resumed, not reloaded: look for a new version each time it comes back.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {}));
+  // A new version took over: reload, but only on the opening screen, never in the middle of a game.
+  let updHad = !!navigator.serviceWorker.controller, updReady = false;
+  const updSafe = () => document.getElementById('s-home').classList.contains('active') || (document.getElementById('s-players').classList.contains('active') && document.getElementById('plForm').hidden);
+  const updTry = () => { if (updReady && !document.hidden && updSafe()) { updReady = false; location.reload(); } };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updHad) { updReady = true; updTry(); } updHad = true; });
+  setInterval(updTry, 1500);
 }
 </script>
 </body>
